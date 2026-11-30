@@ -62,10 +62,13 @@ app.get("/api/tasks", async (req, res) => {
 app.post("/api/tasks", async (req, res) => {
   const invalid = validateTitle(req.body.title);
   if (invalid) return res.status(400).json({ error: invalid });
+  if (req.body.done !== undefined && typeof req.body.done !== "boolean") {
+    return res.status(400).json({ error: "O status da tarefa deve ser verdadeiro ou falso." });
+  }
 
   const { data, error } = await supabase
     .from("tasks")
-    .insert({ title: req.body.title.trim(), done: false })
+    .insert({ title: req.body.title.trim(), done: req.body.done ?? false })
     .select()
     .single();
   if (error) return dbError(res, error);
