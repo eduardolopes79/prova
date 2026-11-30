@@ -217,7 +217,6 @@
       const [pendingOps, setPendingOps] = useState(0);
       const [toasts, setToasts] = useState([]);
       const inputRef = useRef(null);
-      const timers = useRef({});
 
       // ---------- Avisos (H1: visibilidade do status do sistema) ----------
       const dismissToast = (id) => setToasts((t) => t.filter((x) => x.id !== id));
@@ -304,30 +303,34 @@
       };
 
       // ---------- DELETE com opção de desfazer (H3 + H5) ----------
-      const removeTask = (task) => {
+      const removeTask = async (task) => {
         setTasks((t) => t.filter((x) => x.id !== task.id));
         if (editingId === task.id) setEditingId(null);
 
-        let toastId;
-        timers.current[task.id] = setTimeout(async () => {
-          delete timers.current[task.id];
-          try {
-            await track(() => api(`/api/tasks/${task.id}`, { method: "DELETE" }));
-          } catch (e) {
-            setTasks((t) => [...t, task].sort((a, b) => a.id - b.id));
-            pushToast("Não foi possível excluir a tarefa. Ela foi restaurada.", { type: "error", seconds: 6 });
-          }
-        }, UNDO_SECONDS * 1000);
+        try {
+          await track(() => api(`/api/tasks/${task.id}`, { method: "DELETE" }));
+        } catch (e) {
+          setTasks((t) => [...t, task].sort((a, b) => a.id - b.id));
+          pushToast(`Não foi possível excluir a tarefa. ${e.message}`, { type: "error", seconds: 6 });
+          return;
+        }
 
+        let toastId;
         toastId = pushToast(`"${task.title}" foi excluída.`, {
           seconds: UNDO_SECONDS,
           action: {
             label: "Desfazer",
-            run: () => {
-              clearTimeout(timers.current[task.id]);
-              delete timers.current[task.id];
-              setTasks((t) => [...t, task].sort((a, b) => a.id - b.id));
-              dismissToast(toastId);
+            run: async () => {
+              try {
+                const restored = await track(() => api("/api/tasks", {
+                  method: "POST",
+                  body: JSON.stringify({ title: task.title, done: task.done }),
+                }));
+                setTasks((t) => [...t, restored].sort((a, b) => a.id - b.id));
+                dismissToast(toastId);
+              } catch (e) {
+                pushToast(`Não foi possível desfazer a exclusão. ${e.message}`, { type: "error", seconds: 6 });
+              }
             },
           },
         });
